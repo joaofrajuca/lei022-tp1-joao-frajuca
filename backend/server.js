@@ -1,9 +1,17 @@
 const express = require('express');
+const { createHandler } = require('graphql-http/lib/use/express');
+const { schema, createRoot } = require('./schema');
 
 const app = express();
 const PORT = 3000;
 
-app.use(express.json());
+app.use((req, res, next) => {
+    if (req.path === '/graphql') {
+        return next();
+    }
+
+    express.json()(req, res, next);
+});
 
 let items = [
     { id: 1, name: 'Item1' },
@@ -367,6 +375,11 @@ app.delete('/api/vinis/:id', (req, res) => {
 
     res.status(204).send();
 });
+
+app.all('/graphql', createHandler({
+schema,
+rootValue: createRoot(vinis)
+}));
 
 // Erro de JSON inválido
 app.use((err, req, res, next) => {
