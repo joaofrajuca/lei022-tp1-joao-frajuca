@@ -1,6 +1,18 @@
+
+require('dotenv').config();
+
 const express = require('express');
 const { createHandler } = require('graphql-http/lib/use/express');
 const { schema, createRoot } = require('./schema');
+
+const { PrismaPg } = require('@prisma/adapter-pg');
+const { PrismaClient } = require('@prisma/client');
+
+const adapter = new PrismaPg({
+    connectionString: process.env.DATABASE_URL
+});
+
+const prisma = new PrismaClient({ adapter });
 
 const app = express();
 const PORT = 3000;
@@ -12,47 +24,135 @@ app.use((req, res, next) => {
 
     express.json()(req, res, next);
 });
+// Função auxiliar para operações assíncronas
+const asyncRoute = (handler) => (req, res, next) => {
+    Promise.resolve(handler(req, res, next)).catch(next);
+};
 
-let items = [
-    { id: 1, name: 'Item1' },
-    { id: 2, name: 'Item2' }
+// Validação de IDs
+function isValidId(id) {
+    return /^[1-9][0-9]*$/.test(id);
+}
+
+// Validação de estados dos vinis
+const validStatuses = [
+    'disponivel',
+    'emprestado',
+    'avariado'
 ];
 
-let vinis = [
-    {
-        id: 1,
-        name: 'Abbey Road',
-        artist: 'The Beatles',
-        status: 'disponivel',
-        createdAt: '2026-10-05T10:00:00.000Z'
-    },
-    {
-        id: 2,
-        name: 'The Dark Side of the Moon',
-        artist: 'Pink Floyd',
-        status: 'emprestado',
-        createdAt: '2026-10-05T10:05:00.000Z'
+function normalizeStatus(status) {
+    if (typeof status !== 'string') {
+        return null;
     }
-];
+
+    const normalized = status.trim().toLowerCase();
+
+    return validStatuses.includes(normalized)
+        ? normalized
+        : null;
+}
+
+// Converter um vinil da base de dados para o formato da API
+function formatVinil(vinil) {
+    return {
+        id: vinil.id,
+        name: vinil.name,
+        artist: vinil.artist.name,
+        status: vinil.status,
+        createdAt: vinil.createdAt.toISOString()
+    };
+}
+
+// Criar ou encontrar artista e criar vinil numa transação
+async function createVinil(data) {
+    return prisma.$transaction(async (tx) => {
+        let artist = await tx.artist.findFirst({
+            where: {
+                name: {
+                    equals: data.artist,
+                    mode: 'insensitive'
+                }
+            }
+        });
+
+        if (!artist) {
+            artist = await tx.artist.create({
+                data: {
+                    name: data.artist
+                }
+            });
+        }
+
+        return tx.vinil.create({
+            data: {
+                name: data.name,
+                status: data.status,
+                artistId: artist.id
+            },
+            include: {
+                artist: true
+            }
+        });
+    });
+}
+
+// Encontrar ou criar artista e atualizar vinil numa transação
+async function updateVinil(id, data) {
+    return prisma.$transaction(async (tx) => {
+        let artist = await tx.artist.findFirst({
+            where: {
+                name: {
+                    equals: data.artist,
+                    mode: 'insensitive'
+                }
+            }
+        });
+
+        if (!artist) {
+            artist = await tx.artist.create({
+                data: {
+                    name: data.artist
+                }
+            });
+        }
+
+        return tx.vinil.update({
+            where: { id },
+            data: {
+                name: data.name,
+                status: data.status,
+                artistId: artist.id
+            },
+            include: {
+                artist: true
+            }
+        });
+    });
+}
 
 // GET all items
-app.get('/api/items', (req, res) => {
-    let result = items;
+app.get('/api/items', asyncRoute(async (req, res) => {
+    const where = {};
 
     if (req.query.name) {
-        const name = req.query.name.trim().toLowerCase();
-
-        result = items.filter(item =>
-            item.name.toLowerCase().includes(name)
-        );
+        where.name = {
+            contains: req.query.name.trim(),
+            mode: 'insensitive'
+        };
     }
 
-    res.status(200).json(result);
-});
+    const items = await prisma.item.findMany({
+        where,
+        orderBy: { id: 'asc' }
+    });
+
+    res.status(200).json(items);
+}));
 
 // POST item
-app.post('/api/items', (req, res) => {
-    const name = req.body.name;
+app.post('/api/items', asyncRoute(async (req, res) => {
+    const { name } = req.body || {};
 
     if (typeof name !== 'string' || name.trim() === '') {
         return res.status(400).json({
@@ -62,27 +162,22 @@ app.post('/api/items', (req, res) => {
         });
     }
 
-    const newId = items.length === 0
-        ? 1
-        : Math.max(...items.map(item => item.id)) + 1;
-
-    const newItem = {
-        id: newId,
-        name: name.trim()
-    };
-
-    items.push(newItem);
+    const newItem = await prisma.item.create({
+        data: {
+            name: name.trim()
+        }
+    });
 
     res.status(201)
         .location(`/api/items/${newItem.id}`)
         .json(newItem);
-});
+}));
 
 // GET item by id
-app.get('/api/items/:id', (req, res) => {
+app.get('/api/items/:id', asyncRoute(async (req, res) => {
     const id = req.params.id;
 
-    if (!/^[1-9][0-9]*$/.test(id)) {
+    if (!isValidId(id)) {
         return res.status(400).json({
             status: 400,
             title: 'ID inválido',
@@ -90,8 +185,9 @@ app.get('/api/items/:id', (req, res) => {
         });
     }
 
-    const itemId = Number(id);
-    const item = items.find(item => item.id === itemId);
+    const item = await prisma.item.findUnique({
+        where: { id: Number(id) }
+    });
 
     if (!item) {
         return res.status(404).json({
@@ -102,13 +198,13 @@ app.get('/api/items/:id', (req, res) => {
     }
 
     res.status(200).json(item);
-});
+}));
 
 // PUT item
-app.put('/api/items/:id', (req, res) => {
+app.put('/api/items/:id', asyncRoute(async (req, res) => {
     const id = req.params.id;
 
-    if (!/^[1-9][0-9]*$/.test(id)) {
+    if (!isValidId(id)) {
         return res.status(400).json({
             status: 400,
             title: 'ID inválido',
@@ -116,8 +212,7 @@ app.put('/api/items/:id', (req, res) => {
         });
     }
 
-    const itemId = Number(id);
-    const name = req.body.name;
+    const { name } = req.body || {};
 
     if (typeof name !== 'string' || name.trim() === '') {
         return res.status(400).json({
@@ -127,7 +222,47 @@ app.put('/api/items/:id', (req, res) => {
         });
     }
 
-    const item = items.find(item => item.id === itemId);
+    const itemId = Number(id);
+
+    const existingItem = await prisma.item.findUnique({
+        where: { id: itemId }
+    });
+
+    if (!existingItem) {
+        return res.status(404).json({
+            status: 404,
+            title: 'Não encontrado',
+            detail: `Não existe item com id ${id}`
+        });
+    }
+
+    const updatedItem = await prisma.item.update({
+        where: { id: itemId },
+        data: {
+            name: name.trim()
+        }
+    });
+
+    res.status(200).json(updatedItem);
+}));
+
+// DELETE item
+app.delete('/api/items/:id', asyncRoute(async (req, res) => {
+    const id = req.params.id;
+
+    if (!isValidId(id)) {
+        return res.status(400).json({
+            status: 400,
+            title: 'ID inválido',
+            detail: 'O id deve ser um número inteiro positivo'
+        });
+    }
+
+    const itemId = Number(id);
+
+    const item = await prisma.item.findUnique({
+        where: { id: itemId }
+    });
 
     if (!item) {
         return res.status(404).json({
@@ -137,49 +272,32 @@ app.put('/api/items/:id', (req, res) => {
         });
     }
 
-    item.name = name.trim();
-
-    res.status(200).json(item);
-});
-
-// DELETE item
-app.delete('/api/items/:id', (req, res) => {
-    const id = req.params.id;
-
-    if (!/^[1-9][0-9]*$/.test(id)) {
-        return res.status(400).json({
-            status: 400,
-            title: 'ID inválido',
-            detail: 'O id deve ser um número inteiro positivo'
-        });
-    }
-
-    const itemId = Number(id);
-    const index = items.findIndex(item => item.id === itemId);
-
-    if (index === -1) {
-        return res.status(404).json({
-            status: 404,
-            title: 'Não encontrado',
-            detail: `Não existe item com id ${id}`
-        });
-    }
-
-    items.splice(index, 1);
+    await prisma.item.delete({
+        where: { id: itemId }
+    });
 
     res.status(204).send();
-});
+}));
 
 // GET all vinis
-app.get('/api/vinis', (req, res) => {
-    res.status(200).json(vinis);
-});
+app.get('/api/vinis', asyncRoute(async (req, res) => {
+    const vinis = await prisma.vinil.findMany({
+        include: {
+            artist: true
+        },
+        orderBy: {
+            id: 'asc'
+        }
+    });
+
+    res.status(200).json(vinis.map(formatVinil));
+}));
 
 // GET vinil by id
-app.get('/api/vinis/:id', (req, res) => {
+app.get('/api/vinis/:id', asyncRoute(async (req, res) => {
     const id = req.params.id;
 
-    if (!/^[1-9][0-9]*$/.test(id)) {
+    if (!isValidId(id)) {
         return res.status(400).json({
             status: 400,
             title: 'ID inválido',
@@ -187,8 +305,12 @@ app.get('/api/vinis/:id', (req, res) => {
         });
     }
 
-    const vinilId = Number(id);
-    const vinil = vinis.find(vinil => vinil.id === vinilId);
+    const vinil = await prisma.vinil.findUnique({
+        where: { id: Number(id) },
+        include: {
+            artist: true
+        }
+    });
 
     if (!vinil) {
         return res.status(404).json({
@@ -198,12 +320,12 @@ app.get('/api/vinis/:id', (req, res) => {
         });
     }
 
-    res.status(200).json(vinil);
-});
+    res.status(200).json(formatVinil(vinil));
+}));
 
 // POST vinil
-app.post('/api/vinis', (req, res) => {
-    const { name, artist, status } = req.body;
+app.post('/api/vinis', asyncRoute(async (req, res) => {
+    const { name, artist, status } = req.body || {};
 
     if (
         typeof name !== 'string' ||
@@ -219,15 +341,9 @@ app.post('/api/vinis', (req, res) => {
         });
     }
 
-    const validStatuses = [
-        'disponivel',
-        'emprestado',
-        'avariado'
-    ];
+    const normalizedStatus = normalizeStatus(status);
 
-    const normalizedStatus = status.trim().toLowerCase();
-
-    if (!validStatuses.includes(normalizedStatus)) {
+    if (!normalizedStatus) {
         return res.status(400).json({
             status: 400,
             title: 'Dados inválidos',
@@ -235,11 +351,16 @@ app.post('/api/vinis', (req, res) => {
         });
     }
 
-    const normalizedName = name.trim().toLowerCase();
+    const normalizedName = name.trim();
 
-    const duplicate = vinis.find(
-        vinil => vinil.name.toLowerCase() === normalizedName
-    );
+    const duplicate = await prisma.vinil.findFirst({
+        where: {
+            name: {
+                equals: normalizedName,
+                mode: 'insensitive'
+            }
+        }
+    });
 
     if (duplicate) {
         return res.status(409).json({
@@ -249,30 +370,22 @@ app.post('/api/vinis', (req, res) => {
         });
     }
 
-    const newId = vinis.length === 0
-        ? 1
-        : Math.max(...vinis.map(vinil => vinil.id)) + 1;
-
-    const newVinil = {
-        id: newId,
-        name: name.trim(),
+    const newVinil = await createVinil({
+        name: normalizedName,
         artist: artist.trim(),
-        status: normalizedStatus,
-        createdAt: new Date().toISOString()
-    };
-
-    vinis.push(newVinil);
+        status: normalizedStatus
+    });
 
     res.status(201)
         .location(`/api/vinis/${newVinil.id}`)
-        .json(newVinil);
-});
+        .json(formatVinil(newVinil));
+}));
 
 // PUT vinil
-app.put('/api/vinis/:id', (req, res) => {
+app.put('/api/vinis/:id', asyncRoute(async (req, res) => {
     const id = req.params.id;
 
-    if (!/^[1-9][0-9]*$/.test(id)) {
+    if (!isValidId(id)) {
         return res.status(400).json({
             status: 400,
             title: 'ID inválido',
@@ -281,9 +394,12 @@ app.put('/api/vinis/:id', (req, res) => {
     }
 
     const vinilId = Number(id);
-    const vinil = vinis.find(vinil => vinil.id === vinilId);
 
-    if (!vinil) {
+    const existingVinil = await prisma.vinil.findUnique({
+        where: { id: vinilId }
+    });
+
+    if (!existingVinil) {
         return res.status(404).json({
             status: 404,
             title: 'Não encontrado',
@@ -291,7 +407,7 @@ app.put('/api/vinis/:id', (req, res) => {
         });
     }
 
-    const { name, artist, status } = req.body;
+    const { name, artist, status } = req.body || {};
 
     if (
         typeof name !== 'string' ||
@@ -307,15 +423,9 @@ app.put('/api/vinis/:id', (req, res) => {
         });
     }
 
-    const validStatuses = [
-        'disponivel',
-        'emprestado',
-        'avariado'
-    ];
+    const normalizedStatus = normalizeStatus(status);
 
-    const normalizedStatus = status.trim().toLowerCase();
-
-    if (!validStatuses.includes(normalizedStatus)) {
+    if (!normalizedStatus) {
         return res.status(400).json({
             status: 400,
             title: 'Dados inválidos',
@@ -323,13 +433,17 @@ app.put('/api/vinis/:id', (req, res) => {
         });
     }
 
-    const normalizedName = name.trim().toLowerCase();
+    const normalizedName = name.trim();
 
-    const duplicate = vinis.find(
-        otherVinil =>
-            otherVinil.id !== vinilId &&
-            otherVinil.name.toLowerCase() === normalizedName
-    );
+    const duplicate = await prisma.vinil.findFirst({
+        where: {
+            id: { not: vinilId },
+            name: {
+                equals: normalizedName,
+                mode: 'insensitive'
+            }
+        }
+    });
 
     if (duplicate) {
         return res.status(409).json({
@@ -339,20 +453,20 @@ app.put('/api/vinis/:id', (req, res) => {
         });
     }
 
-    vinil.name = name.trim();
-    vinil.artist = artist.trim();
-    vinil.status = normalizedStatus;
+    const updatedVinil = await updateVinil(vinilId, {
+        name: normalizedName,
+        artist: artist.trim(),
+        status: normalizedStatus
+    });
 
-    // createdAt não é alterado no PUT
-
-    res.status(200).json(vinil);
-});
+    res.status(200).json(formatVinil(updatedVinil));
+}));
 
 // DELETE vinil
-app.delete('/api/vinis/:id', (req, res) => {
+app.delete('/api/vinis/:id', asyncRoute(async (req, res) => {
     const id = req.params.id;
 
-    if (!/^[1-9][0-9]*$/.test(id)) {
+    if (!isValidId(id)) {
         return res.status(400).json({
             status: 400,
             title: 'ID inválido',
@@ -361,9 +475,12 @@ app.delete('/api/vinis/:id', (req, res) => {
     }
 
     const vinilId = Number(id);
-    const index = vinis.findIndex(vinil => vinil.id === vinilId);
 
-    if (index === -1) {
+    const vinil = await prisma.vinil.findUnique({
+        where: { id: vinilId }
+    });
+
+    if (!vinil) {
         return res.status(404).json({
             status: 404,
             title: 'Não encontrado',
@@ -371,17 +488,20 @@ app.delete('/api/vinis/:id', (req, res) => {
         });
     }
 
-    vinis.splice(index, 1);
+    await prisma.vinil.delete({
+        where: { id: vinilId }
+    });
 
     res.status(204).send();
-});
-
-app.all('/graphql', createHandler({
-schema,
-rootValue: createRoot(vinis)
 }));
 
-// Erro de JSON inválido
+// GraphQL
+app.all('/graphql', createHandler({
+    schema,
+    rootValue: createRoot(prisma)
+}));
+
+// Erro de JSON inválido e erros da base de dados
 app.use((err, req, res, next) => {
     if (
         err instanceof SyntaxError &&
@@ -395,7 +515,37 @@ app.use((err, req, res, next) => {
         });
     }
 
-    next(err);
+    if (err.code === 'P2002') {
+        return res.status(409).json({
+            status: 409,
+            title: 'Conflito',
+            detail: 'Já existe um registo com esses dados'
+        });
+    }
+
+    if (err.code === 'P2003') {
+        return res.status(409).json({
+            status: 409,
+            title: 'Conflito',
+            detail: 'A operação viola uma relação existente na base de dados'
+        });
+    }
+
+    if (err.code === 'P2025') {
+        return res.status(404).json({
+            status: 404,
+            title: 'Não encontrado',
+            detail: 'O registo solicitado não foi encontrado'
+        });
+    }
+
+    console.error(err);
+
+    res.status(500).json({
+        status: 500,
+        title: 'Erro interno',
+        detail: 'Ocorreu um erro interno no servidor'
+    });
 });
 
 // Rota não encontrada
@@ -407,6 +557,15 @@ app.use((req, res) => {
     });
 });
 
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
     console.log(`API a executar em http://localhost:${PORT}`);
 });
+
+// Encerrar corretamente a ligação à base de dados
+async function shutdown() {
+    await prisma.$disconnect();
+    server.close(() => process.exit(0));
+}
+
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);

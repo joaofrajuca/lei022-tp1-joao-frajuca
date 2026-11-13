@@ -1,215 +1,153 @@
-# LEI022 — TP2: API REST e GraphQL
+# TP3 — Persistência e Relações na API
 
-**Aluno:** João Frajuca  
-**Número:** 240001499  
-**Unidade Curricular:** Laboratório de Desenvolvimento de Software
+**Unidade Curricular:** LEI022 — Laboratório de Desenvolvimento de Software
+**Aluno:** João Frajuca
+**Número:** 240001499
 
-## 1. Descrição do Projeto
+## 1. Introdução
 
-Este projeto consiste no desenvolvimento de uma API para gestão de uma coleção de vinis, inicialmente implementada através de uma API REST no TP1 e posteriormente estendida com suporte a GraphQL no TP2.
+Este trabalho corresponde à terceira etapa do desenvolvimento da API REST iniciada no TP1 e continuada no TP2.
 
-A implementação GraphQL foi integrada no backend existente, mantendo a API REST e os respetivos endpoints.
+O objetivo principal consiste em substituir o armazenamento temporário em memória por uma base de dados PostgreSQL, utilizando o Prisma ORM para gerir a persistência dos dados e as relações entre entidades.
 
-## 2. Tecnologias Utilizadas
+Foram mantidas as funcionalidades REST existentes e a integração GraphQL desenvolvida na etapa anterior.
+
+## 2. Tecnologias utilizadas
 
 - Node.js
-- Express
+- Express.js
+- PostgreSQL
+- Prisma ORM
 - GraphQL
-- graphql-http
 - Postman
 
-## 3. Instalação e Execução
+## 3. Estrutura e persistência
+
+A aplicação utiliza uma base de dados PostgreSQL denominada `vinis_db`.
+
+A ligação à base de dados é configurada através da variável de ambiente `DATABASE_URL`, definida no ficheiro `.env`.
+
+O Prisma ORM é utilizado para executar operações de leitura, criação, atualização e eliminação de registos.
+
+O modelo da base de dados inclui as seguintes entidades:
+
+- **Item:** representa os itens da API.
+- **Artist:** representa os artistas.
+- **Vinil:** representa os vinis existentes na coleção.
+
+### Relação entre artistas e vinis
+
+Foi implementada uma relação de um para muitos (1:N):
+
+- Um artista pode estar associado a vários vinis.
+- Cada vinil está associado a um único artista.
+
+A relação é implementada através da chave estrangeira `artistId` na tabela `Vinil`.
+
+Foi também definida a restrição `onDelete: Restrict`, impedindo a eliminação de um artista enquanto existirem vinis associados.
+
+## 4. Instalação e configuração
+
+### Pré-requisitos
+
+- Node.js instalado.
+- PostgreSQL instalado e em execução.
+- Base de dados PostgreSQL criada com o nome `vinis_db`.
 
 ### Instalação
 
-Aceder à pasta `backend` e instalar as dependências:
+Na pasta `backend`, executar:
 
 ```bash
-cd backend
 npm install
 ```
 
-### Execução
+### Configuração da ligação à base de dados
 
-Na mesma pasta, executar:
+Criar um ficheiro `.env` na pasta `backend`, utilizando como referência o ficheiro `.env.example`.
+
+Configurar a variável:
+
+```env
+DATABASE_URL="postgresql://postgres:YOUR_PASSWORD@localhost:5432/vinis_db?schema=public"
+```
+
+Substituir `YOUR_PASSWORD` pela palavra-passe definida no PostgreSQL.
+
+### Migrações
+
+Para aplicar as migrações à base de dados:
+
+```bash
+npx prisma migrate dev
+```
+
+Para gerar o Prisma Client:
+
+```bash
+npx prisma generate
+```
+
+## 5. Execução da aplicação
+
+Na pasta `backend`, executar:
 
 ```bash
 node server.js
 ```
 
-O servidor fica disponível em:
+A API fica disponível em:
 
-```text
-http://localhost:3000
-```
+`http://localhost:3000`
 
-## 4. API REST
+## 6. Testes realizados
 
-A API REST desenvolvida no TP1 foi mantida e continua disponível no backend.
+Os testes foram realizados através do Postman e do pgAdmin.
 
-### 4.1. Recursos Items
+Foram verificados os seguintes aspetos:
 
-| Método | Endpoint | Descrição |
-|---|---|---|
-| GET | `/api/items` | Consulta todos os items |
-| GET | `/api/items?name=Item1` | Pesquisa items pelo nome |
-| GET | `/api/items/:id` | Consulta um item pelo ID |
-| POST | `/api/items` | Cria um novo item |
-| PUT | `/api/items/:id` | Atualiza um item existente |
-| DELETE | `/api/items/:id` | Remove um item |
+- Operações CRUD dos itens.
+- Operações CRUD dos vinis.
+- Consulta de vinis por identificador.
+- Criação e associação de artistas aos respetivos vinis.
+- Relação 1:N entre artistas e vinis.
+- Persistência dos dados após reiniciar o servidor.
+- Validação de dados inválidos.
+- Deteção de registos duplicados.
+- Respostas adequadas para recursos inexistentes.
+- Integridade referencial da base de dados.
 
-### 4.2. Recursos Vinis
+Foi confirmado que os dados permanecem disponíveis após o reinício do servidor.
 
-Cada vinil possui os seguintes atributos:
+Foi também verificado que não é possível eliminar um artista que ainda tenha vinis associados, devido à restrição de integridade referencial.
 
-- `id`
-- `name`
-- `artist`
-- `status`
-- `createdAt`
+## 7. GraphQL
 
-Os estados permitidos são:
+A integração GraphQL desenvolvida no TP2 foi mantida e adaptada para utilizar a persistência através do Prisma.
 
-- `disponivel`
-- `emprestado`
-- `avariado`
+O endpoint GraphQL é:
 
-| Método | Endpoint | Descrição |
-|---|---|---|
-| GET | `/api/vinis` | Consulta todos os vinis |
-| GET | `/api/vinis/:id` | Consulta um vinil pelo ID |
-| POST | `/api/vinis` | Cria um novo vinil |
-| PUT | `/api/vinis/:id` | Atualiza um vinil existente |
-| DELETE | `/api/vinis/:id` | Remove um vinil |
+`http://localhost:3000/graphql`
 
-A API valida os dados recebidos, os identificadores e os estados dos vinis. Também impede a criação de vinis com nomes duplicados, independentemente de diferenças entre maiúsculas e minúsculas.
+Foram mantidas operações de consulta de todos os vinis, consulta individual e criação de vinis.
 
-## 5. API GraphQL
+## 8. Evidências e testes
 
-No TP2 foi adicionada uma interface GraphQL para gerir os vinis.
+A pasta `Evidências` contém capturas de ecrã relativas aos testes realizados:
 
-**Endpoint:**
+- `relacao-artist.PNG`
+- `integridade referencial.PNG`
 
-```text
-POST http://localhost:3000/graphql
-```
+A coleção Postman incluída no projeto permite reproduzir os pedidos utilizados nos testes.
 
-### 5.1. Tipos e operações
+## 9. Utilização de ferramentas de Inteligência Artificial
 
-O schema GraphQL define o tipo `Vinil`, com os seguintes campos:
+Foi utilizada uma ferramenta de Inteligência Artificial como apoio ao desenvolvimento, nomeadamente na compreensão de erros, revisão e reorganização de código, esclarecimento de conceitos relacionados com Prisma e PostgreSQL e melhoria da documentação.
 
-- `id`
-- `name`
-- `artist`
-- `status`
-- `createdAt`
+As alterações foram acompanhadas e verificadas durante o desenvolvimento, tendo os testes sido executados através do Postman e do pgAdmin.
 
-Foram implementadas as seguintes operações:
+## 10. Histórico do projeto
 
-**Queries**
+O trabalho foi desenvolvido sobre o repositório Git utilizado nas etapas anteriores, mantendo o histórico de versões do projeto.
 
-- `vinis`: devolve a lista de vinis.
-- `vinil(id)`: devolve um vinil através do seu ID.
-
-**Mutation**
-
-- `createVinil`: permite criar um novo vinil.
-
-### 5.2. Exemplos de utilização
-
-**Consultar todos os vinis**
-
-```graphql
-{
-  vinis {
-    id
-    name
-    artist
-    status
-  }
-}
-```
-
-**Consultar um vinil pelo ID**
-
-```graphql
-{
-  vinil(id: 1) {
-    id
-    name
-    artist
-    status
-    createdAt
-  }
-}
-```
-
-**Criar um vinil**
-
-```graphql
-mutation {
-  createVinil(
-    name: "Californication"
-    artist: "Red Hot Chili Peppers"
-    status: "disponivel"
-  ) {
-    id
-    name
-    artist
-    status
-  }
-}
-```
-
-### 5.3. Validações e tratamento de erros
-
-A implementação inclui as seguintes validações:
-
-- O nome e o artista são obrigatórios.
-- O estado tem de corresponder a um dos valores permitidos: `disponivel`, `emprestado` ou `avariado`.
-- O estado é normalizado para minúsculas.
-- Não é permitida a criação de vinis com nomes duplicados.
-- O ID utilizado na consulta individual tem de ser um número inteiro positivo.
-- É devolvido um erro quando o vinil procurado não existe.
-
-Os erros são devolvidos através do mecanismo de erros do GraphQL.
-
-## 6. Comparação entre REST e GraphQL
-
-As duas abordagens foram mantidas no mesmo projeto, permitindo comparar o seu funcionamento.
-
-### REST
-
-Na abordagem REST, cada operação é realizada através de endpoints específicos e dos métodos HTTP correspondentes, como GET, POST, PUT e DELETE.
-
-**Vantagem:** apresenta uma estrutura simples e familiar, com endpoints bem definidos para cada recurso.
-
-**Desvantagem:** pode exigir vários pedidos para obter informação distribuída por diferentes recursos, podendo também devolver campos que não são necessários.
-
-### GraphQL
-
-Na abordagem GraphQL, as operações são realizadas através de um endpoint, sendo o cliente responsável por indicar os campos que pretende receber.
-
-**Vantagem:** permite selecionar apenas os campos necessários e obter diferentes informações num único pedido.
-
-**Desvantagem:** exige a definição de um schema e de resolvers, tornando a implementação inicial mais complexa.
-
-### Adequação ao projeto
-
-Para este projeto, GraphQL revelou-se adequado para consultar e criar vinis, permitindo selecionar os campos pretendidos e centralizar as operações num único endpoint.
-
-A API REST foi mantida por já estar implementada no TP1 e por continuar a oferecer uma forma simples de aceder aos recursos.
-
-## 7. Testes Realizados
-
-Os testes foram realizados através do Postman.
-
-| Teste | Resultado esperado |
-|---|---|
-| Consultar vinis através de GraphQL | Lista de vinis devolvida |
-| Consultar um vinil pelo ID através de GraphQL | Vinil correspondente devolvido |
-| Consultar um ID inexistente através de GraphQL | Erro de recurso inexistente |
-| Criar um vinil através de GraphQL | Vinil criado com sucesso |
-| Criar um vinil duplicado | Erro de duplicação |
-| Criar um vinil com estado inválido | Erro de validação |
-| Consultar vinis através de REST | Lista de vinis devol
+**Repositório:** https://github.com/joaofrajuca/lei022-tp1-joao-frajuca

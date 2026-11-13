@@ -1,0 +1,35 @@
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Item {
+  id   Int    @id @default(autoincrement())
+  name String
+}
+
+model Artist {
+  id    Int     @id @default(autoincrement())
+  name  String  @unique
+  vinis Vinil[]
+}
+
+model Vinil {
+  id        Int      @id @default(autoincrement())
+  name      String   @unique
+  status    Status
+  createdAt DateTime @default(now())
+
+  artistId Int
+  artist   Artist @relation(fields: [artistId], references: [id], onDelete: Restrict)
+}
+
+enum Status {
+  disponivel
+  emprestado
+  avariado
+}
