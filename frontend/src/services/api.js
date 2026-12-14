@@ -5,10 +5,22 @@ async function request(endpoint, options = {}) {
   let response
 
   try {
+    const storedAuth = sessionStorage.getItem('auth')
+    let token = null
+
+    if (storedAuth) {
+      try {
+        token = JSON.parse(storedAuth).token
+      } catch {
+        sessionStorage.removeItem('auth')
+      }
+    }
+
     response = await fetch(`${API_URL}${endpoint}`, {
       ...options,
       headers: {
         ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
         ...options.headers,
       },
     })
@@ -20,26 +32,51 @@ async function request(endpoint, options = {}) {
 
   if (!response.ok) {
     const messages = {
-     400: 'Os dados enviados são inválidos.',
-     404: 'O registo solicitado não foi encontrado.',
-     409: 'Já existe um registo com esses dados ou existe um conflito.',
-     500: 'Ocorreu um erro interno no servidor.',
-     502: 'Não foi possível contactar o servidor. Verifica se a API está ligada.',
-     503: 'O servidor está temporariamente indisponível.',
-     504: 'O servidor demorou demasiado tempo a responder.',
+      400: 'Os dados enviados são inválidos.',
+      401: 'Tens de iniciar sessão ou as tuas credenciais são inválidas.',
+      403: 'Não tens permissões para executar esta operação.',
+      404: 'O registo solicitado não foi encontrado.',
+      409: 'Já existe um registo com esses dados ou existe um conflito.',
+      429: 'Demasiadas tentativas. Tenta novamente mais tarde.',
+      500: 'Ocorreu um erro interno no servidor.',
+      502: 'Não foi possível contactar o servidor. Verifica se a API está ligada.',
+      503: 'O servidor está temporariamente indisponível.',
+      504: 'O servidor demorou demasiado tempo a responder.',
     }
 
     throw new Error(
-      data?.error || data?.message || messages[response.status] || 'Ocorreu um erro inesperado.'
+      data?.detail ||
+      data?.error ||
+      data?.message ||
+      messages[response.status] ||
+      'Ocorreu um erro inesperado.'
     )
   }
 
   return data
 }
 
+// Autenticação
+export const register = (credentials) =>
+  request('/auth/register', {
+    method: 'POST',
+    body: JSON.stringify(credentials),
+  })
+
+export const login = (credentials) =>
+  request('/auth/login', {
+    method: 'POST',
+    body: JSON.stringify(credentials),
+  })
+
 // Items
-export const getItems = (name = '') =>
-  request(`/items${name ? `?name=${encodeURIComponent(name)}` : ''}`)
+export const getItems = async (name = '') => {
+  const data = await request(
+    `/items${name ? `?name=${encodeURIComponent(name)}` : ''}`
+  )
+
+  return data.items
+}
 
 export const getItem = (id) =>
   request(`/items/${id}`)

@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import { useAuth } from '../context/AuthContext'
 import { useEffect, useState } from 'react'
 import {
   createItem,
@@ -9,6 +10,7 @@ import {
 import ConfirmDialog from '../components/ConfirmDialog'
 
 function Items() {
+  const { isAuthenticated } = useAuth()
   const [items, setItems] = useState([])
   const [search, setSearch] = useState('')
   const [loading, setLoading] = useState(true)
@@ -119,10 +121,9 @@ function Items() {
       </div>
 
       {error && <p className="error-message" role="alert">{error}</p>}
-
+      {isAuthenticated && (
       <section className="form-panel">
         <h2>{editingItem ? 'Editar Item' : 'Adicionar Item'}</h2>
-
         <form className="data-form" onSubmit={handleSubmit}>
           <div className="form-group">
             <label htmlFor="item-name">Nome do Item</label>
@@ -160,6 +161,7 @@ function Items() {
           </div>
         </form>
       </section>
+)}
 
       <section className="search-panel">
         <h2>Pesquisar Items</h2>
@@ -209,6 +211,7 @@ function Items() {
                   <p>ID: {item.id}</p>
                 </div>
 
+              {isAuthenticated && (
                 <div className="card-actions">
                   <button
                     className="button-secondary"
@@ -224,6 +227,7 @@ function Items() {
                     Eliminar
                   </button>
                 </div>
+              )}
               </article>
             ))}
           </div>

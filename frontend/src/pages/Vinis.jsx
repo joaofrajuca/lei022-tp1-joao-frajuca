@@ -1,11 +1,13 @@
-
+import { useAuth } from '../context/AuthContext'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { createVinil, deleteVinil, getVinis } from '../services/api'
 import VinilForm from '../components/VinilForm'
 import ConfirmDialog from '../components/ConfirmDialog'
 
+
 function Vinis() {
+  const { isAdmin } = useAuth()
   const [vinis, setVinis] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -84,17 +86,19 @@ function Vinis() {
           <p>Consulta e gere a tua coleção de vinis.</p>
         </div>
 
+      {isAdmin && (
         <button
           className="button-primary"
           onClick={() => setShowForm(!showForm)}
         >
           {showForm ? 'Fechar formulário' : 'Adicionar vinil'}
         </button>
+      )}
       </div>
 
       {error && <p className="error-message" role="alert">{error}</p>}
 
-      {showForm && (
+      {isAdmin && showForm && (
         <section className="form-panel">
           <h2>Novo vinil</h2>
           <VinilForm
@@ -129,12 +133,14 @@ function Vinis() {
                   Consultar
                 </Link>
 
+              {isAdmin && (
                 <button
                   className="button-danger"
                   onClick={() => setSelectedVinil(vinil)}
                 >
                   Eliminar
                 </button>
+            )}
               </div>
             </article>
           ))}

@@ -1,16 +1,17 @@
-# TP4 — Interface Web e Integração com a API REST
+# TP5 — Segurança Aplicacional
 
 **Unidade Curricular:** LEI022 — Laboratório de Desenvolvimento de Software
 **Aluno:** João Frajuca
 **Número:** 240001499
+**Ano letivo:** 2026/2027
 
 ## 1. Introdução
 
-Este trabalho corresponde à quarta etapa do desenvolvimento da aplicação iniciada no TP1 e continuada nos TP2 e TP3.
+Este trabalho corresponde à quinta etapa do desenvolvimento da aplicação iniciada no TP1 e continuada nos TP2, TP3 e TP4.
 
-O objetivo principal consiste no desenvolvimento de uma interface web em React, integrada com a API REST existente, permitindo gerir os itens e os vinis através de uma aplicação gráfica.
+O objetivo consiste em reforçar a segurança da aplicação full-stack, integrando mecanismos de autenticação, autorização, controlo de acesso por função e propriedade dos recursos, proteção dos endpoints da API e mitigação de vulnerabilidades.
 
-A interface comunica exclusivamente com a API REST, mantendo a lógica de negócio e a persistência de dados no backend já desenvolvido.
+A aplicação mantém a arquitetura desenvolvida anteriormente, utilizando uma API REST em Node.js e Express, persistência em PostgreSQL através do Prisma ORM e uma interface web em React.
 
 ## 2. Tecnologias utilizadas
 
@@ -20,6 +21,8 @@ A interface comunica exclusivamente com a API REST, mantendo a lógica de negóc
 - PostgreSQL
 - Prisma ORM
 - GraphQL
+- JSON Web Token (JWT)
+- bcryptjs
 
 ### Frontend
 - React
@@ -28,9 +31,13 @@ A interface comunica exclusivamente com a API REST, mantendo a lógica de negóc
 - React Router DOM
 - HTML e CSS
 
-### Testes e ferramentas
+### Segurança e testes
+- JWT para autenticação
+- bcrypt para hashing de passwords
+- CORS
+- express-rate-limit
 - Postman
-- pgAdmin
+- Prisma Studio
 - ESLint
 - Git e GitHub
 
@@ -40,26 +47,228 @@ A aplicação utiliza uma base de dados PostgreSQL denominada `vinis_db`.
 
 A ligação à base de dados é configurada através da variável de ambiente `DATABASE_URL`, definida no ficheiro `.env` do backend.
 
-O Prisma ORM é utilizado para executar operações de leitura, criação, atualização e eliminação de registos.
+O Prisma ORM é utilizado para executar as operações sobre a base de dados.
 
-O modelo da base de dados inclui as seguintes entidades:
+O modelo inclui as seguintes entidades:
 
-- **Item:** representa os itens da API.
+- **User:** representa os utilizadores registados, incluindo email, hash da password e função.
+- **Item:** representa os itens da aplicação e inclui a relação com o utilizador proprietário.
 - **Artist:** representa os artistas.
 - **Vinil:** representa os vinis existentes na coleção.
 
-### Relação entre artistas e vinis
+### Relações
 
-Foi implementada uma relação de um para muitos (1:N):
+Foi mantida a relação de um para muitos entre artistas e vinis:
 
 - Um artista pode estar associado a vários vinis.
 - Cada vinil está associado a um único artista.
 
-A relação é implementada através da chave estrangeira `artistId` na tabela `Vinil`.
+Foi também introduzida uma relação entre utilizadores e Items:
 
-Foi também definida a restrição `onDelete: Restrict`, impedindo a eliminação de um artista enquanto existirem vinis associados.
+- Um utilizador pode possuir vários Items.
+- Cada Item está associado ao respetivo proprietário através do campo `ownerId`.
 
-## 4. Instalação e configuração
+As relações utilizam chaves estrangeiras e restrições de integridade na base de dados.
+
+## 4. Autenticação e gestão de utilizadores
+
+### Registo
+
+Foi implementado um mecanismo de registo de utilizadores através do endpoint:
+
+`POST /api/auth/register`
+
+O registo recebe um email e uma password.
+
+O email é normalizado antes de ser guardado, evitando duplicações provocadas por diferenças entre maiúsculas e minúsculas.
+
+A password é validada no servidor e armazenada exclusivamente através de hashing com bcrypt, utilizando um fator de custo de 12.
+
+A função de utilizador é atribuída pelo servidor, sendo definida por defeito como `USER`. Não é permitido ao utilizador escolher a própria função durante o registo.
+
+### Login
+
+O início de sessão é realizado através de:
+
+`POST /api/auth/login`
+
+O servidor verifica as credenciais e, em caso de sucesso, emite um token JWT.
+
+Em caso de falha, é devolvida uma mensagem genérica de credenciais inválidas, evitando revelar se determinado email está ou não registado.
+
+### JWT
+
+Foi escolhido o mecanismo de autenticação baseado em JSON Web Tokens (JWT), por se adequar à arquitetura REST da aplicação.
+
+O token:
+- É assinado utilizando o algoritmo HS256.
+- Tem uma validade de uma hora.
+- Inclui apenas os dados necessários à identificação e autorização do utilizador, nomeadamente o identificador e a função.
+- É validado pelo backend através de middleware em cada pedido protegido.
+
+O segredo utilizado para assinar os tokens é configurado através da variável de ambiente `JWT_SECRET`.
+
+### Logout
+
+A interface disponibiliza uma opção visível para terminar sessão.
+
+Ao terminar sessão, o token e os dados do utilizador são removidos do `sessionStorage` do navegador.
+
+Os tokens emitidos continuam sujeitos à sua validade máxima de uma hora, não existindo um mecanismo adicional de revogação individual.
+
+## 5. Autorização e controlo de acesso
+
+A aplicação implementa controlo de acesso baseado em funções (RBAC), com dois papéis:
+
+- `USER`: utilizador normal.
+- `ADMIN`: administrador.
+
+A autorização é imposta no backend. A interface React adapta a apresentação dos elementos, mas não substitui a validação de permissões realizada pela API.
+
+### Matriz de permissões
+
+| Operação | USER | ADMIN |
+|---|---|---|
+| Consultar vinis | Sim | Sim |
+| Criar vinis | Não | Sim |
+| Editar vinis | Não | Sim |
+| Eliminar vinis | Não | Sim |
+| Consultar Items públicos | Sim | Sim |
+| Criar Items | Sim | Sim |
+| Consultar os próprios Items | Sim | Sim |
+| Editar os próprios Items | Sim | Sim |
+| Eliminar os próprios Items | Sim | Sim |
+| Consultar Items de outros utilizadores | Não | Não |
+| Consultar lista administrativa de utilizadores | Não | Sim |
+
+### Ownership dos Items
+
+Cada Item criado fica associado automaticamente ao utilizador autenticado através do respetivo identificador.
+
+O campo `ownerId` é definido pelo servidor, não sendo aceite como fonte de autoridade quando enviado pelo cliente.
+
+Nas operações de consulta individual, edição e eliminação, o backend verifica simultaneamente o identificador do Item e o identificador do proprietário.
+
+Quando um utilizador tenta aceder a um Item pertencente a outro utilizador, a API devolve `404 Not Found`, evitando revelar a existência de recursos privados.
+
+### Proteção administrativa
+
+As operações de escrita sobre vinis estão protegidas e exigem autenticação e função `ADMIN`.
+
+Foi também protegida a consulta administrativa dos utilizadores através do endpoint:
+
+`GET /api/admin/users`
+
+Este endpoint devolve apenas os campos necessários, sem expor hashes de passwords.
+
+## 6. Proteção da API
+
+Foram implementadas várias medidas de segurança no backend.
+
+### Validação e allowlists
+
+Os dados recebidos são validados no servidor.
+
+Nas operações de criação e atualização são utilizados campos explicitamente permitidos, evitando que o cliente consiga modificar propriedades internas ou privilegiadas através do corpo do pedido.
+
+### Endpoints públicos e privados
+
+Os endpoints foram separados de acordo com a necessidade de autenticação.
+
+As listagens públicas de Items e vinis utilizam projeção explícita dos campos devolvidos e paginação com limite máximo de 100 resultados.
+
+As operações privadas exigem um token válido.
+
+### CORS e limites
+
+A configuração CORS permite apenas a origem frontend autorizada:
+
+`http://localhost:5173`
+
+Foi também configurado um limite de tamanho para os pedidos JSON e rate limiting nos endpoints de registo e login, limitando tentativas excessivas.
+
+### Gestão de segredos
+
+As variáveis sensíveis são mantidas em ficheiros `.env`, excluídos do Git.
+
+As principais variáveis utilizadas são:
+- `DATABASE_URL`
+- `JWT_SECRET`
+
+O backend verifica a presença e o comprimento mínimo do segredo JWT durante o arranque.
+
+O projeto inclui ficheiros `.env.example` com valores fictícios para orientar a configuração.
+
+### Tratamento de erros e logs
+
+As respostas públicas da API utilizam mensagens controladas, evitando expor detalhes internos, consultas SQL ou stack traces.
+
+Os hashes das passwords não são devolvidos nas respostas JSON.
+
+## 7. Vulnerabilidades analisadas e corrigidas
+
+Foram selecionadas duas vulnerabilidades para análise e demonstração da respetiva mitigação.
+
+### 7.1. Broken Access Control / IDOR
+
+**Causa:** Um utilizador poderia tentar consultar, editar ou eliminar um Item pertencente a outro utilizador, alterando o identificador presente no URL do pedido.
+
+**Componente afetado:** Endpoints de consulta individual, edição e eliminação de Items.
+
+**Correção:** Foi implementado controlo de propriedade no backend. As consultas e operações são filtradas pelo identificador do Item e pelo identificador do utilizador autenticado.
+
+**Teste realizado:** Foi criado um Item pertencente ao utilizador 1 e tentou-se aceder ao mesmo através do utilizador 2.
+
+Resultados observados:
+- Utilizador proprietário: `200 OK`.
+- Outro utilizador a consultar o Item: `404 Not Found`.
+- Outro utilizador a editar o Item: `404 Not Found`.
+- Outro utilizador a eliminar o Item: `404 Not Found`.
+
+A tentativa de acesso indevido foi bloqueada.
+
+### 7.2. Mass Assignment
+
+**Causa:** A aceitação direta de campos enviados pelo cliente poderia permitir modificar propriedades que deveriam ser controladas exclusivamente pelo servidor, como `ownerId` ou `role`.
+
+**Componente afetado:** Endpoints de criação e atualização de recursos.
+
+**Correção:** Foram implementadas allowlists de campos permitidos. O proprietário de um Item é sempre definido através do utilizador autenticado, ignorando o valor fornecido pelo cliente.
+
+A função do utilizador também é atribuída pelo servidor durante o registo.
+
+**Teste realizado:** Foi enviado um pedido de criação de Item com um `ownerId` diferente do utilizador autenticado.
+
+Resultado observado:
+- Pedido aceite: `201 Created`.
+- O Item ficou associado ao proprietário autenticado (`ownerId: 1`), ignorando o valor `ownerId: 2` enviado no corpo do pedido.
+
+Foi também tentado criar um utilizador enviando a função `ADMIN` no pedido de registo. O servidor atribuiu corretamente a função `USER`.
+
+## 8. Integração com o frontend
+
+A interface React foi adaptada para integrar o mecanismo de autenticação e autorização.
+
+Foram criadas as seguintes funcionalidades:
+
+- Página de registo.
+- Página de início de sessão.
+- Gestão do estado de autenticação através de `AuthContext`.
+- Armazenamento da sessão no `sessionStorage`.
+- Inclusão automática do token JWT no cabeçalho `Authorization: Bearer`.
+- Opção visível para terminar sessão.
+- Apresentação do email e da função do utilizador autenticado.
+- Adaptação dos elementos da interface de acordo com as permissões.
+
+### Comportamento por função
+
+Os utilizadores `USER` podem gerir os seus próprios Items, mas não podem criar, editar ou eliminar vinis.
+
+Os utilizadores `ADMIN` podem executar as operações administrativas sobre os vinis e consultar a lista administrativa de utilizadores.
+
+A interface apresenta mensagens adequadas para respostas de erro, incluindo estados `401 Unauthorized` e `403 Forbidden`.
+
+## 9. Instalação e configuração
 
 ### Pré-requisitos
 
@@ -75,21 +284,20 @@ Na pasta `backend`, executar:
 npm install
 ```
 
-### Configuração da ligação à base de dados
+Criar o ficheiro `.env`, utilizando como referência o `.env.example`.
 
-Criar um ficheiro `.env` na pasta `backend`, utilizando como referência o ficheiro `.env.example`.
-
-Configurar a variável:
+Configurar as variáveis:
 
 ```env
 DATABASE_URL="postgresql://postgres:YOUR_PASSWORD@localhost:5432/vinis_db?schema=public"
+JWT_SECRET="SUBSTITUIR_POR_UM_SEGREDO_ALEATORIO_COM_PELO_MENOS_64_CARACTERES"
 ```
 
-Substituir `YOUR_PASSWORD` pela palavra-passe definida no PostgreSQL.
+Os valores apresentados são exemplos e devem ser substituídos pelos valores locais.
 
-### Migrações
+### Migrações e Prisma
 
-Para aplicar as migrações à base de dados:
+Para aplicar as migrações:
 
 ```bash
 npx prisma migrate dev
@@ -109,59 +317,17 @@ Na pasta `frontend`, executar:
 npm install
 ```
 
-### Configuração do frontend
+Criar o ficheiro `.env`, utilizando como referência o `.env.example`.
 
-Na pasta `frontend`, criar um ficheiro `.env`, utilizando como referência o `.env.example`.
-
-A variável de ambiente utilizada é:
+Configurar:
 
 ```env
 VITE_API_URL=/api
 ```
 
-O Vite utiliza um proxy para encaminhar os pedidos `/api` para o backend, disponível em `http://localhost:3000`.
+O Vite utiliza um proxy para encaminhar os pedidos para o backend, disponível em `http://localhost:3000`.
 
-## 5. Estrutura do projeto
-
-O projeto está organizado em duas partes principais:
-
-- **backend:** contém a API REST, a lógica de negócio e a ligação à base de dados.
-- **frontend:** contém a interface web desenvolvida em React.
-
-A estrutura principal do frontend é a seguinte:
-
-```text
-frontend/
-├── public/
-├── src/
-│   ├── components/
-│   │   ├── ConfirmDialog.jsx
-│   │   ├── Navbar.jsx
-│   │   └── VinilForm.jsx
-│   ├── pages/
-│   │   ├── Home.jsx
-│   │   ├── Items.jsx
-│   │   ├── ItemDetail.jsx
-│   │   ├── Vinis.jsx
-│   │   └── VinilDetail.jsx
-│   ├── services/
-│   │   └── api.js
-│   ├── App.jsx
-│   ├── App.css
-│   ├── index.css
-│   └── main.jsx
-├── .env.example
-├── package.json
-└── vite.config.js
-```
-
-### Organização dos componentes
-
-- **components:** contém componentes reutilizáveis, como a barra de navegação, o formulário de vinis e a janela de confirmação de eliminação.
-- **pages:** contém as páginas da aplicação, incluindo a página inicial, listagens e páginas de detalhes.
-- **services:** contém o módulo responsável pela comunicação HTTP com a API REST.
-
-## 6. Execução da aplicação
+## 10. Execução da aplicação
 
 Para executar a aplicação, é necessário iniciar os serviços pela seguinte ordem:
 
@@ -169,9 +335,9 @@ Para executar a aplicação, é necessário iniciar os serviços pela seguinte o
 2. Backend.
 3. Frontend.
 
-### Executar o backend
+### Backend
 
-Na pasta `backend`, executar:
+Na pasta `backend`:
 
 ```bash
 node server.js
@@ -181,131 +347,87 @@ A API fica disponível em:
 
 `http://localhost:3000`
 
-### Executar o frontend
+### Frontend
 
-Noutro terminal, na pasta `frontend`, executar:
+Noutro terminal, na pasta `frontend`:
 
 ```bash
 npm run dev
 ```
 
-A interface web fica disponível em:
+A interface fica disponível em:
 
 `http://localhost:5173`
 
-## 7. Funcionalidades da interface web
+## 11. Testes realizados
 
-A interface permite gerir os recursos disponibilizados pela API REST.
+Os testes foram realizados localmente, utilizando pedidos HTTP e a interface React.
 
-### Gestão de vinis
+### Testes de backend
 
-Foram implementadas as seguintes funcionalidades:
-
-- Listagem de vinis.
-- Consulta dos detalhes de um vinil.
-- Criação de novos vinis.
-- Edição de vinis existentes.
-- Eliminação de vinis com confirmação explícita.
-
-O formulário permite preencher o nome do vinil, o artista e o estado, que pode ser disponível, emprestado ou avariado.
-
-### Gestão de Items
-
-Foram implementadas as seguintes funcionalidades:
-
-- Listagem de Items.
-- Consulta dos detalhes de um Item.
-- Criação de novos Items.
-- Edição de Items existentes.
-- Eliminação de Items com confirmação explícita.
-- Pesquisa de Items por nome.
-
-A pesquisa utiliza o parâmetro `name` disponibilizado pela API REST.
-
-### Navegação
-
-Foi implementada uma barra de navegação que permite aceder à página inicial, à gestão de vinis e à gestão de Items.
-
-A navegação entre páginas é realizada através do React Router DOM.
-
-## 8. Integração com a API e tratamento de erros
-
-A comunicação entre o frontend e o backend é realizada através de pedidos HTTP utilizando `fetch`.
-
-O módulo `services/api.js` centraliza os pedidos à API REST, evitando a duplicação de código nas páginas.
-
-Foram implementados mecanismos para tratar diferentes estados e situações:
-
-- Estado de carregamento dos dados.
-- Apresentação de mensagens quando não existem registos.
-- Apresentação de mensagens de sucesso ou erro.
-- Tratamento de erros HTTP, incluindo 400, 404, 409 e 500.
-- Tratamento de falhas de ligação e indisponibilidade do servidor.
-- Apresentação de mensagens de validação nos formulários.
-
-Os formulários incluem validação dos campos obrigatórios e impedem o envio enquanto uma operação de escrita está em curso.
-
-## 9. Testes realizados
-
-Foram realizados testes manuais na interface web e através do Postman.
-
-| Teste | Resultado |
+| Cenário | Resultado observado |
 |---|---|
-| Listagem de vinis | Aprovado |
-| Consulta dos detalhes de um vinil | Aprovado |
-| Criação de vinis | Aprovado |
-| Edição de vinis | Aprovado |
-| Eliminação de vinis com confirmação | Aprovado |
-| Listagem de Items | Aprovado |
-| Consulta dos detalhes de um Item | Aprovado |
-| Criação de Items | Aprovado |
-| Edição de Items | Aprovado |
-| Eliminação de Items com confirmação | Aprovado |
-| Pesquisa de Items por nome | Aprovado |
-| Validação de campos obrigatórios no frontend | Aprovado |
-| Validação de dados inválidos no backend | Aprovado |
-| Tratamento de registos inexistentes (404) | Aprovado |
-| Tratamento de falhas de ligação à API | Aprovado |
-| Visualização em ecrã de telemóvel | Aprovado |
+| Registo válido | 201 Created |
+| Registo com email duplicado | 409 Conflict |
+| Registo com email inválido | 400 Bad Request |
+| Registo com password demasiado curta | 400 Bad Request |
+| Tentativa de atribuir ADMIN no registo | Função USER atribuída |
+| Login com credenciais válidas | 200 OK |
+| Login com password incorreta | 401 Unauthorized |
+| Pedido protegido sem token | 401 Unauthorized |
+| Token adulterado | 401 Unauthorized |
+| Utilizador USER a aceder a operação administrativa | 403 Forbidden |
+| Utilizador ADMIN a consultar lista administrativa | 200 OK |
+| Utilizador a consultar Item de outro proprietário | 404 Not Found |
+| Utilizador a editar Item de outro proprietário | 404 Not Found |
+| Utilizador a eliminar Item de outro proprietário | 404 Not Found |
+| Tentativa de Mass Assignment de ownerId | Proprietário definido pelo servidor |
+| Utilizador USER a criar vinil | 403 Forbidden |
+| Pedido de listagem com limite superior ao permitido | 400 Bad Request |
+
+### Testes de frontend
+
+| Cenário | Resultado |
+|---|---|
 | Compilação de produção (`npm run build`) | Aprovado |
-| Análise estática (`npm run lint`) | Aprovado |
+| Abertura da página inicial | Aprovado |
+| Navegação entre as páginas principais | Aprovado |
+| Apresentação das opções de login e registo sem sessão | Aprovado |
+| Registo e início de sessão | Aprovado |
+| Apresentação do email e função na barra de navegação | Aprovado |
+| Ocultação das operações administrativas para USER na página de vinis | Aprovado |
+| Logout e remoção da sessão | Não testado |
+| Edição e eliminação de Items pela interface | Não confirmado nesta fase |
+| Interface em resolução móvel no TP5 | Não testado |
 
-Foi também verificado que as alterações efetuadas através da interface são persistidas na base de dados.
+Os testes de backend demonstram a aplicação das regras de autenticação, autorização e propriedade dos recursos. Os testes de frontend foram limitados aos cenários indicados.
 
-### Testes de responsividade
-
-A interface foi testada através das ferramentas de desenvolvimento do Google Chrome, utilizando a simulação de um dispositivo iPhone SE.
-
-Foram verificadas as páginas Início, Vinis e Items, incluindo a apresentação dos formulários, listas e elementos de navegação.
-
-## 10. Evidências
+## 12. Evidências
 
 A pasta `Evidências` contém capturas de ecrã dos testes e funcionalidades desenvolvidas ao longo dos trabalhos práticos.
 
-As evidências do TP4 devem incluir, nomeadamente:
+Para o TP5, as evidências relevantes incluem:
+- Registo de utilizador.
+- Início de sessão.
+- Sessão autenticada na interface.
+- Apresentação das funções dos utilizadores.
+- Ocultação das operações administrativas para utilizadores comuns.
+- Respostas de acesso recusado.
+- Testes de ownership e Mass Assignment.
+- Testes de autenticação e autorização realizados através de pedidos HTTP.
 
-- Página inicial.
-- Listagem de vinis.
-- Detalhes e edição de um vinil.
-- Criação e eliminação de vinis.
-- Listagem e pesquisa de Items.
-- Detalhes e edição de um Item.
-- Criação e eliminação de Items.
-- Mensagens de validação e tratamento de erros.
-- Interface em modo mobile.
+Não devem ser incluídos tokens JWT, passwords ou outros segredos nas evidências.
 
-A coleção Postman incluída no projeto permite reproduzir os pedidos utilizados nos testes da API.
+## 13. Utilização de ferramentas de Inteligência Artificial
 
-## 11. Utilização de ferramentas de Inteligência Artificial
+Foi utilizada uma ferramenta de Inteligência Artificial como apoio ao desenvolvimento do projeto, nomeadamente na compreensão de erros, implementação e revisão de código, esclarecimento de conceitos de segurança aplicacional, integração frontend/backend e preparação da documentação.
 
-Foi utilizada uma ferramenta de Inteligência Artificial como apoio ao desenvolvimento, nomeadamente na compreensão de erros, organização e revisão de código, esclarecimento de conceitos relacionados com React e integração com APIs REST, e melhoria da documentação.
+As sugestões foram acompanhadas e revistas durante o desenvolvimento. Foram realizadas verificações manuais, testes através de pedidos HTTP e verificações de compilação para validar o funcionamento da aplicação.
 
-A ferramenta foi também utilizada como apoio à identificação de problemas durante os testes e à preparação de mensagens de erro e validações.
+## 14. Histórico do projeto
 
-O código foi acompanhado, revisto e testado durante o desenvolvimento, tendo sido realizadas verificações manuais de funcionamento, testes através do Postman e verificações com ESLint e Vite.
-
-## 12. Histórico do projeto
-
-O trabalho foi desenvolvido sobre o repositório Git utilizado nas etapas anteriores, mantendo o histórico de versões do projeto.
+O trabalho foi desenvolvido sobre o repositório Git utilizado nas etapas anteriores, preservando a continuidade e o histórico de versões do projeto.
 
 **Repositório:** https://github.com/joaofrajuca/lei022-tp1-joao-frajuca
+
+**Commit a avaliar:** a preencher após o commit final do TP5.

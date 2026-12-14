@@ -2,9 +2,11 @@ import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { getVinil, updateVinil } from '../services/api'
 import VinilForm from '../components/VinilForm'
+import { useAuth } from '../context/AuthContext'
 
 function VinilDetail() {
   const { id } = useParams()
+  const { isAdmin } = useAuth()
 
   const [vinil, setVinil] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -74,12 +76,14 @@ function VinilDetail() {
           <p>Detalhes do vinil</p>
         </div>
 
+      {isAdmin && (
         <button
           className="button-primary"
           onClick={() => setEditing(!editing)}
         >
           {editing ? 'Cancelar edição' : 'Editar vinil'}
         </button>
+        )}
       </div>
 
       {error && <p className="error-message" role="alert">{error}</p>}
@@ -108,7 +112,7 @@ function VinilDetail() {
         </section>
       )}
     </main>
-  )
+  uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuvvvvvvvvvvvvjiiiiIUiiiiiiiiiiiiiiiiiiiiiiIJ)
 }
 
 export default VinilDetail

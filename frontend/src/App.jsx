@@ -7,6 +7,8 @@ import Vinis from './pages/Vinis'
 import VinilDetail from './pages/VinilDetail'
 import Items from './pages/Items'
 import ItemDetail from './pages/ItemDetail'
+import Login from './pages/Login'
+import Register from './pages/Register'
 
 function App() {
   return (
@@ -19,6 +21,9 @@ function App() {
         <Route path="/vinis/:id" element={<VinilDetail />} />
         <Route path="/items" element={<Items />} />
         <Route path="/items/:id" element={<ItemDetail />} />
+        <Route path="/login" element={<Login />} />
+        <Route path="/registar" element={<Register />} />
+
         <Route
           path="*"
           element={

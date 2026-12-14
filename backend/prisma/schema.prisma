@@ -7,9 +7,21 @@ datasource db {
   provider = "postgresql"
 }
 
+model User {
+  id           Int      @id @default(autoincrement())
+  email        String   @unique
+  passwordHash String
+  role         Role     @default(USER)
+  createdAt    DateTime @default(now())
+
+  items Item[]
+}
+
 model Item {
-  id   Int    @id @default(autoincrement())
-  name String
+  id      Int     @id @default(autoincrement())
+  name    String
+  ownerId Int?
+  owner   User?   @relation(fields: [ownerId], references: [id], onDelete: Restrict)
 }
 
 model Artist {
@@ -26,6 +38,11 @@ model Vinil {
 
   artistId Int
   artist   Artist @relation(fields: [artistId], references: [id], onDelete: Restrict)
+}
+
+enum Role {
+  USER
+  ADMIN
 }
 
 enum Status {

@@ -2,10 +2,11 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { getItem, updateItem } from '../services/api'
+import { useAuth } from '../context/AuthContext'
 
 function ItemDetail() {
   const { id } = useParams()
-
+  const { user, isAuthenticated } = useAuth()
   const [item, setItem] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -83,16 +84,18 @@ function ItemDetail() {
           <p>Detalhes do Item</p>
         </div>
 
-        <button
-          className="button-primary"
-          onClick={() => {
-            setName(item.name)
-            setError('')
-            setEditing(!editing)
-          }}
-        >
-          {editing ? 'Cancelar edição' : 'Editar Item'}
-        </button>
+        {isAuthenticated && item.ownerId === user.id && (
+  <button
+    className="button-primary"
+    onClick={() => {
+      setName(item.name)
+      setError('')
+      setEditing(!editing)
+    }}
+  >
+    {editing ? 'Cancelar edição' : 'Editar Item'}
+  </button>
+)}
       </div>
 
       {error && <p className="error-message" role="alert">{error}</p>}
